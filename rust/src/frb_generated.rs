@@ -11211,6 +11211,9 @@ impl SseDecode for crate::api::vtop::vtop_errors::VtopError {
                 let mut var_field0 = <String>::sse_decode(deserializer);
                 return crate::api::vtop::vtop_errors::VtopError::LeaveRequestRejected(var_field0);
             }
+            28 => {
+                return crate::api::vtop::vtop_errors::VtopError::VerificationRequired;
+            }
             _ => {
                 unimplemented!("");
             }
@@ -13463,6 +13466,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::vtop::vtop_errors::VtopError 
             crate::api::vtop::vtop_errors::VtopError::LeaveRequestRejected(field0) => {
                 [27.into_dart(), field0.into_into_dart().into_dart()].into_dart()
             }
+            crate::api::vtop::vtop_errors::VtopError::VerificationRequired => {
+                [28.into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -15644,6 +15650,9 @@ impl SseEncode for crate::api::vtop::vtop_errors::VtopError {
             crate::api::vtop::vtop_errors::VtopError::LeaveRequestRejected(field0) => {
                 <i32>::sse_encode(27, serializer);
                 <String>::sse_encode(field0, serializer);
+            }
+            crate::api::vtop::vtop_errors::VtopError::VerificationRequired => {
+                <i32>::sse_encode(28, serializer);
             }
             _ => {
                 unimplemented!("");

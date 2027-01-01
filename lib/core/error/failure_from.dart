@@ -102,6 +102,10 @@ String vtopErrorMessage(VtopError error) => switch (error) {
   VtopError_LeaveRequestRejected(:final field0) => _leaveRequestRejected(
     field0,
   ),
+  VtopError_VerificationRequired() =>
+    'VTOP now asks for a check that only a web browser can complete, so the '
+        'app cannot sign in or refresh. Anything already saved stays '
+        'available.',
   VtopError_DigitalAssignmentFileNotFound() =>
     'Selected file is inaccessible or does not exist.',
   VtopError_DigitalAssignmentFileTypeNotSupported() =>

@@ -80,6 +80,8 @@ class VtopClientService {
       StreamController<void>.broadcast();
   final StreamController<String> _authFailureController =
       StreamController<String>.broadcast();
+  final StreamController<void> _verificationRequiredController =
+      StreamController<void>.broadcast();
 
   // VTOP sessions expire after 15 minutes, we'll refresh at 14 minutes to be safe
   static const Duration _sessionExpiryDuration = Duration(minutes: 15);
@@ -150,6 +152,11 @@ class VtopClientService {
   /// invalid credentials or account lock (max attempts reached).
   /// The global UI listener subscribes to show the auth failure bottom sheet.
   Stream<String> get onAuthFailure => _authFailureController.stream;
+
+  /// Stream that emits when VTOP wants a check only a real browser can pass.
+  /// The global UI listener offers to open VTOP in the browser.
+  Stream<void> get onVerificationRequired =>
+      _verificationRequiredController.stream;
 
   /// Get the VTOP client instance, initializing if necessary.
   ///
@@ -309,6 +316,12 @@ class VtopClientService {
       _clearSessionIfCurrent(generation);
       _authFailureController.add('Invalid username or password.');
       rethrow;
+    } on VtopError_VerificationRequired {
+      // Not an auth failure: the password was never checked, so the sheet
+      // that tells the student to correct it must not appear.
+      _clearSessionIfCurrent(generation);
+      _verificationRequiredController.add(null);
+      rethrow;
     } on VtopError_LoginOtpRequired {
       _throwIfSuperseded(generation);
 
@@ -399,7 +412,7 @@ class VtopClientService {
       try {
         attempts++;
         final client = await getClientFromCredentials(credentials);
-        return await operation(client);
+        return await _reportVerification(() => operation(client));
       } catch (e) {
         // If this was our last attempt, rethrow the error
         if (attempts >= maxRetries) {
@@ -425,6 +438,17 @@ class VtopClientService {
     }
 
     throw Exception('Max retries exceeded');
+  }
+
+  /// Announces a check that turned up after login. One met during login is
+  /// announced by [_initializeClient], once for every caller that joined it.
+  Future<T> _reportVerification<T>(Future<T> Function() operation) async {
+    try {
+      return await operation();
+    } on VtopError_VerificationRequired {
+      _verificationRequiredController.add(null);
+      rethrow;
+    }
   }
 
   /// Submit login OTP on the pending client session.
@@ -538,5 +562,6 @@ class VtopClientService {
   void dispose() {
     _otpRequiredController.close();
     _authFailureController.close();
+    _verificationRequiredController.close();
   }
 }

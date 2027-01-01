@@ -99,6 +99,7 @@ void main() {
         VtopError.leaveTooLong(21),
         VtopError.leaveRequestRejected(''),
         VtopError.leaveRequestRejected('Not accepted !!!'),
+        VtopError.verificationRequired(),
       ];
 
       for (final error in variants) {
@@ -111,6 +112,15 @@ void main() {
         vtopErrorMessage(const VtopError.menuUnavailable()),
         'VTOP is not serving this page right now. Please try again later.',
       );
+    });
+
+    // A Cloudflare challenge used to read as "VTOP server is temporarily
+    // unavailable. The app will automatically retry", and it never did.
+    test('does not promise a retry when VTOP wants a browser check', () {
+      final message = vtopErrorMessage(const VtopError.verificationRequired());
+
+      expect(message, contains('web browser'));
+      expect(message, isNot(contains('retry')));
     });
 
     // Outside its window VTOP serves the outing form with the student fields

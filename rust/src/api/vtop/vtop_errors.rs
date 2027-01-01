@@ -78,6 +78,13 @@ pub enum VtopError {
     /// input, such as a new request while the last one still waits for the
     /// mentor. Carries that notice.
     LeaveRequestRejected(String),
+    /// VTOP wants proof that a person is using a real browser.
+    ///
+    /// Raised for a Cloudflare challenge served in place of a page, and for a
+    /// login form carrying a Turnstile widget. This client cannot complete
+    /// either, and must not try: signing in again meets the same check, so
+    /// nothing should retry on it.
+    VerificationRequired,
 }
 
 impl VtopError {
@@ -142,6 +149,9 @@ impl VtopError {
                 format!("VTOP allows a vacation of at most {} days.", days)
             }
             VtopError::LeaveRequestRejected(notice) => notice.clone(),
+            VtopError::VerificationRequired => {
+                "VTOP is asking for a check that only a web browser can complete.".to_string()
+            }
             VtopError::InvalidResponse => "Received unexpected response from server. Please try again.".to_string(),
             VtopError::ResponseReadError => "Failed to read server response. Please try again.".to_string(),
         }
@@ -169,6 +179,7 @@ impl VtopError {
             VtopError::OutingFormUnavailable(_) => "OutingFormUnavailable".to_string(),
             VtopError::LeaveTooLong(_) => "LeaveTooLong".to_string(),
             VtopError::LeaveRequestRejected(_) => "LeaveRequestRejected".to_string(),
+            VtopError::VerificationRequired => "VerificationRequired".to_string(),
             VtopError::InvalidResponse => "InvalidResponse".to_string(),
             VtopError::ResponseReadError => "ResponseReadError".to_string(),
             VtopError::DigitalAssignmentFileNotFound => "FileNotFound".to_string(),
@@ -221,6 +232,7 @@ impl std::fmt::Display for VtopError {
             VtopError::LeaveRequestRejected(notice) => {
                 write!(f, "Leave request rejected: {}", notice)
             }
+            VtopError::VerificationRequired => write!(f, "Browser verification required"),
             VtopError::InvalidResponse => write!(f, "Invalid response from server"),
             VtopError::ResponseReadError => write!(f, "Failed to read response body"),
             VtopError::DigitalAssignmentFileNotFound => write!(f, "File Selection Error"),
