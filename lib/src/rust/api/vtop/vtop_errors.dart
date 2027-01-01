@@ -126,6 +126,15 @@ sealed class VtopError with _$VtopError implements FrbException {
   const factory VtopError.leaveRequestRejected(String field0) =
       VtopError_LeaveRequestRejected;
 
+  /// VTOP wants proof that a person is using a real browser.
+  ///
+  /// Raised for a Cloudflare challenge served in place of a page, and for a
+  /// login form carrying a Turnstile widget. This client cannot complete
+  /// either, and must not try: signing in again meets the same check, so
+  /// nothing should retry on it.
+  const factory VtopError.verificationRequired() =
+      VtopError_VerificationRequired;
+
   /// Get the raw error details for debugging (not for end users)
   Future<String> debugMessage() => RustLib.instance.api
       .crateApiVtopVtopErrorsVtopErrorDebugMessage(that: this);

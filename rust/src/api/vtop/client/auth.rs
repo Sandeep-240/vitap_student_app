@@ -1,6 +1,7 @@
 use crate::api::vtop::vtop_config::MAX_CAPTCHA_RELOAD_ATTEMPTS;
 use crate::api::vtop::{
     captcha_solver as captcha_parser,
+    session_manager::reject_challenge,
     vtop_client::VtopClient,
     vtop_errors::VtopError,
     vtop_errors::VtopResult,
@@ -34,6 +35,18 @@ const MENU_UNAVAILABLE_MARKER: &str = "This menu is not available at present";
 /// binding for it, putting an internal predicate on the app's API surface.
 pub(crate) fn is_menu_unavailable(body: &str) -> bool {
     body.contains(MENU_UNAVAILABLE_MARKER)
+}
+
+/// Whether a login page carries a Cloudflare Turnstile widget.
+///
+/// Matched on the element, not the text: VTOP's page also names Turnstile in
+/// comments, which would outlive the widget itself.
+pub(crate) fn has_turnstile_widget(page: &str) -> bool {
+    let selector = Selector::parse(".cf-turnstile").unwrap();
+    Html::parse_document(page)
+        .select(&selector)
+        .next()
+        .is_some()
 }
 
 pub(crate) async fn read_body(response: reqwest::Response) -> VtopResult<String> {
@@ -133,8 +146,10 @@ impl VtopClient {
             .await
             .map_err(map_reqwest_error)?;
 
-        if self.session.check_session_expiration(&response).is_ok() {
-            return Ok(response);
+        match self.session.check_session_expiration(&response) {
+            Ok(()) => return Ok(response),
+            Err(VtopError::SessionExpired) => {}
+            Err(e) => return Err(e),
         }
 
         let stale_csrf = self.session.get_csrf_token();
@@ -189,8 +204,10 @@ impl VtopClient {
             .await
             .map_err(map_reqwest_error)?;
 
-        if self.session.check_session_expiration(&response).is_ok() {
-            return Ok(response);
+        match self.session.check_session_expiration(&response) {
+            Ok(()) => return Ok(response),
+            Err(VtopError::SessionExpired) => {}
+            Err(e) => return Err(e),
         }
 
         self.login().await?;
@@ -226,8 +243,10 @@ impl VtopClient {
             .await
             .map_err(map_reqwest_error)?;
 
-        if self.session.check_session_expiration(&response).is_ok() {
-            return Ok(response);
+        match self.session.check_session_expiration(&response) {
+            Ok(()) => return Ok(response),
+            Err(VtopError::SessionExpired) => {}
+            Err(e) => return Err(e),
         }
 
         self.login().await?;
@@ -415,6 +434,7 @@ impl VtopClient {
             .await
             .map_err(map_reqwest_error)?;
 
+        reject_challenge(&response)?;
         if !response.status().is_success() {
             return Err(VtopError::AuthenticationFailed(format!(
                 "Failed to verify OTP. Server responded with status: {}",
@@ -450,6 +470,7 @@ impl VtopClient {
                     .send()
                     .await
                     .map_err(map_reqwest_error)?;
+                reject_challenge(&content_response)?;
                 let response_text = content_response
                     .text()
                     .await
@@ -514,6 +535,7 @@ impl VtopClient {
             .await
             .map_err(map_reqwest_error)?;
 
+        reject_challenge(&response)?;
         if response.status().is_success() {
             let response_json: Value = response.json().await.map_err(map_response_read_error)?;
             let status = response_json
@@ -592,6 +614,7 @@ impl VtopClient {
             .send()
             .await
             .map_err(map_reqwest_error)?;
+        reject_challenge(&response)?;
         let response_url = response.url().to_string();
         let response_text = read_body(response).await?;
 
@@ -672,10 +695,16 @@ impl VtopClient {
                 .send()
                 .await
                 .map_err(map_reqwest_error)?;
+            reject_challenge(&response)?;
             if !response.status().is_success() {
                 return Err(VtopError::VtopServerError);
             }
             let text = read_body(response).await?;
+            // Stop before the password is sent. VTOP refuses a login without
+            // the widget's token, and locks accounts after repeated refusals.
+            if has_turnstile_widget(&text) {
+                return Err(VtopError::VerificationRequired);
+            }
             if text.contains("base64,") {
                 self.current_page = Some(text);
                 self.extract_captcha_data()?;
@@ -811,6 +840,7 @@ impl VtopClient {
             .await
             .map_err(map_reqwest_error)?;
 
+        reject_challenge(&response)?;
         if !response.status().is_success() {
             return Err(VtopError::VtopServerError);
         }

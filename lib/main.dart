@@ -6,6 +6,9 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:vit_ap_student_app/core/common/widget/app_feedback.dart';
 import 'package:vit_ap_student_app/core/common/widget/bottom_navigation_bar.dart';
+import 'package:vit_ap_student_app/core/common/widget/styled_sheet.dart';
+import 'package:vit_ap_student_app/core/constants/server_constants.dart';
+import 'package:vit_ap_student_app/core/error/failure_from.dart';
 import 'package:vit_ap_student_app/core/observers/analytics_route_observer.dart';
 import 'package:vit_ap_student_app/core/providers/current_user.dart';
 import 'package:vit_ap_student_app/core/providers/schedule_home_widget_notifier.dart';
@@ -14,11 +17,13 @@ import 'package:vit_ap_student_app/core/providers/user_preferences_notifier.dart
 import 'package:vit_ap_student_app/core/services/analytics_service.dart';
 import 'package:vit_ap_student_app/core/services/app_upgrader.dart';
 import 'package:vit_ap_student_app/core/services/vtop_service.dart';
+import 'package:vit_ap_student_app/core/utils/launch_web.dart';
 import 'package:vit_ap_student_app/features/account/view/widgets/app_upgrade_alert.dart';
 import 'package:vit_ap_student_app/features/auth/view/widgets/auth_failure_bottom_sheet.dart';
 import 'package:vit_ap_student_app/features/auth/view/widgets/login_otp_bottom_sheet.dart';
 import 'package:vit_ap_student_app/features/onboarding/view/pages/onboarding_page.dart';
 import 'package:vit_ap_student_app/init_dependencies.dart';
+import 'package:vit_ap_student_app/src/rust/api/vtop/vtop_errors.dart';
 import 'package:wiredash/wiredash.dart';
 
 void main() async {
@@ -45,8 +50,10 @@ class _MyAppState extends ConsumerState<MyApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<void>? _otpSubscription;
   StreamSubscription<String>? _authFailureSubscription;
+  StreamSubscription<void>? _verificationSubscription;
   bool _isOtpSheetShowing = false;
   bool _isAuthFailureSheetShowing = false;
+  bool _isVerificationSheetShowing = false;
 
   @override
   void initState() {
@@ -59,12 +66,16 @@ class _MyAppState extends ConsumerState<MyApp> {
     _authFailureSubscription = vtopService.onAuthFailure.listen(
       (message) => _showGlobalAuthFailureSheet(message),
     );
+    _verificationSubscription = vtopService.onVerificationRequired.listen(
+      (_) => _showGlobalVerificationSheet(),
+    );
   }
 
   @override
   void dispose() {
     _otpSubscription?.cancel();
     _authFailureSubscription?.cancel();
+    _verificationSubscription?.cancel();
     super.dispose();
   }
 
@@ -104,6 +115,33 @@ class _MyAppState extends ConsumerState<MyApp> {
     ).whenComplete(() {
       _isAuthFailureSheetShowing = false;
     });
+  }
+
+  Future<void> _showGlobalVerificationSheet() async {
+    if (_isVerificationSheetShowing) return;
+    final overlay = _navigatorKey.currentState?.overlay;
+    if (overlay == null) return;
+
+    _isVerificationSheetShowing = true;
+    final bool openVtop;
+    try {
+      openVtop = await StyledSheet.show(
+        overlay.context,
+        icon: Icons.verified_user_outlined,
+        title: 'VTOP needs a browser',
+        message: vtopErrorMessage(const VtopError.verificationRequired()),
+        confirmLabel: 'Open VTOP in browser',
+      );
+    } finally {
+      _isVerificationSheetShowing = false;
+    }
+    if (!openVtop) return;
+
+    try {
+      await directToWeb(ServerConstants.vtopBaseUrl);
+    } catch (e) {
+      debugPrint('Could not open VTOP in the browser: $e');
+    }
   }
 
   @override

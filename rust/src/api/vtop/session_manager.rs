@@ -6,6 +6,21 @@ pub use reqwest::Response;
 
 use crate::api::vtop::vtop_errors::{VtopError, VtopResult};
 
+/// Fails when Cloudflare answered with a challenge instead of VTOP.
+///
+/// `cf-mitigated: challenge` is the documented marker, set on every kind of
+/// challenge page and on nothing else, so an ordinary 403 is not caught here.
+pub(crate) fn reject_challenge(response: &Response) -> VtopResult<()> {
+    let challenged = response
+        .headers()
+        .get("cf-mitigated")
+        .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"challenge"));
+    if challenged {
+        return Err(VtopError::VerificationRequired);
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 
 pub struct SessionManager {
@@ -67,8 +82,11 @@ impl SessionManager {
     /// * `response` - The HTTP response to check
     ///
     /// # Returns
-    /// Returns `Ok(())` if session is still valid, or `Err(VtopError::SessionExpired)` if expired
+    /// Returns `Ok(())` if session is still valid, or `Err(VtopError::SessionExpired)` if expired.
+    /// A Cloudflare challenge is `Err(VtopError::VerificationRequired)` and leaves the session
+    /// as it was: VTOP never saw the request, so it says nothing about the session.
     pub fn check_session_expiration(&mut self, response: &Response) -> VtopResult<()> {
+        reject_challenge(response)?;
         if !response.status().is_success() || response.url().to_string().contains("login") {
             self.set_authenticated(false);
             return Err(VtopError::SessionExpired);

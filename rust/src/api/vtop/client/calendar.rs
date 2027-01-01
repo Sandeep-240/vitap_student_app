@@ -146,11 +146,17 @@ impl VtopClient {
 
         let mut days: Vec<CalendarDay> = Vec::new();
         for month in &months {
-            if let Ok(month_days) = self
+            match self
                 .get_calendar_month(semester_id, &month.cal_date, class_group_id)
                 .await
             {
-                days.extend(month_days);
+                Ok(month_days) => days.extend(month_days),
+                // Every later month would meet the same check, and the gaps
+                // would replace a complete cached calendar.
+                Err(VtopError::VerificationRequired) => {
+                    return Err(VtopError::VerificationRequired)
+                }
+                Err(_) => {}
             }
         }
 

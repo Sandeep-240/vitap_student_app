@@ -55,11 +55,15 @@ class _Harness {
 
     otpRequests = service.onOtpRequired.listen((_) => otpRequiredEvents++);
     authFailures = service.onAuthFailure.listen(authFailureMessages.add);
+    verifications = service.onVerificationRequired.listen(
+      (_) => verificationEvents++,
+    );
   }
 
   late final VtopClientService service;
   late final StreamSubscription<void> otpRequests;
   late final StreamSubscription<String> authFailures;
+  late final StreamSubscription<void> verifications;
 
   /// Every login is one credentials POST, and on a network VTOP has not
   /// verified that is one OTP email. This is the number most tests assert on.
@@ -67,6 +71,7 @@ class _Harness {
   int clientsCreated = 0;
   int resendCalls = 0;
   int otpRequiredEvents = 0;
+  int verificationEvents = 0;
   final List<String> otpSubmissions = <String>[];
   final List<String> authFailureMessages = <String>[];
 
@@ -85,6 +90,7 @@ class _Harness {
   Future<void> dispose() async {
     await otpRequests.cancel();
     await authFailures.cancel();
+    await verifications.cancel();
     service.dispose();
   }
 }
@@ -196,6 +202,53 @@ void main() {
         expect(harness.loginCalls, 2);
       },
     );
+  });
+
+  // VTOP went behind a Cloudflare challenge the app cannot pass. Retrying only
+  // meets it again, and blaming the password sends the student to change one
+  // that is fine. https://github.com/Udhay-Adithya/vitap_student_app/issues/196
+  group('a check only a browser can pass', () {
+    test('during login is announced once and not retried', () async {
+      harness.onLogin = (_) async =>
+          throw const VtopError_VerificationRequired();
+
+      Future<int> fetch() => service.executeWithRetry(
+        credentials: _credentials,
+        operation: (_) async => 1,
+      );
+      await Future.wait([
+        expectLater(fetch(), throwsA(isA<VtopError_VerificationRequired>())),
+        expectLater(fetch(), throwsA(isA<VtopError_VerificationRequired>())),
+      ]);
+      await pumpEventQueue();
+
+      expect(harness.loginCalls, 1);
+      expect(harness.verificationEvents, 1);
+      expect(harness.otpRequiredEvents, 0);
+      expect(harness.authFailureMessages, isEmpty);
+    });
+
+    test('after login is announced once and keeps the session', () async {
+      var operations = 0;
+
+      await expectLater(
+        service.executeWithRetry<int>(
+          credentials: _credentials,
+          operation: (_) async {
+            operations++;
+            throw const VtopError_VerificationRequired();
+          },
+        ),
+        throwsA(isA<VtopError_VerificationRequired>()),
+      );
+      await pumpEventQueue();
+
+      expect(operations, 1);
+      expect(harness.loginCalls, 1);
+      expect(harness.verificationEvents, 1);
+      expect(harness.authFailureMessages, isEmpty);
+      expect(service.isInitialized, isTrue);
+    });
   });
 
   group('getClient — credentials and session lifetime', () {

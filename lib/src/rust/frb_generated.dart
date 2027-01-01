@@ -9805,6 +9805,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return VtopError_LeaveTooLong(dco_decode_u_32(raw[1]));
       case 27:
         return VtopError_LeaveRequestRejected(dco_decode_String(raw[1]));
+      case 28:
+        return VtopError_VerificationRequired();
       default:
         throw Exception("unreachable");
     }
@@ -12303,6 +12305,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 27:
         var var_field0 = sse_decode_String(deserializer);
         return VtopError_LeaveRequestRejected(var_field0);
+      case 28:
+        return VtopError_VerificationRequired();
       default:
         throw UnimplementedError('');
     }
@@ -14621,6 +14625,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case VtopError_LeaveRequestRejected(field0: final field0):
         sse_encode_i_32(27, serializer);
         sse_encode_String(field0, serializer);
+      case VtopError_VerificationRequired():
+        sse_encode_i_32(28, serializer);
     }
   }
 
@@ -14712,7 +14718,9 @@ class SessionManagerImpl extends RustOpaque implements SessionManager {
   /// * `response` - The HTTP response to check
   ///
   /// # Returns
-  /// Returns `Ok(())` if session is still valid, or `Err(VtopError::SessionExpired)` if expired
+  /// Returns `Ok(())` if session is still valid, or `Err(VtopError::SessionExpired)` if expired.
+  /// A Cloudflare challenge is `Err(VtopError::VerificationRequired)` and leaves the session
+  /// as it was: VTOP never saw the request, so it says nothing about the session.
   Future<VtopResult> checkSessionExpiration({required Response response}) =>
       RustLib.instance.api
           .crateApiVtopSessionManagerSessionManagerCheckSessionExpiration(
